@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ciclo Urbano PRO 🏃‍♂️♻️</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background-color: #2c5b32; /* Un verde oscuro que resalta el juego */
+            color: #333;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            text-align: center;
+        }
+        #gameContainer {
+            position: relative; /* Contenedor para el canvas y las superposiciones */
+            width: 360px;
+            height: 640px;
+        }
+        canvas {
+            border: 5px solid #333;
+            box-sizing: border-box; /* Asegura que el borde no añada tamaño */
+        }
+        #ui {
+            font-size: 24px;
+            font-weight: bold;
+            margin: 10px 0;
+            color: white;
+        }
+        p {
+            margin-top: 15px;
+            color: #ddd;
+        }
+        /* Estilos para las pantallas superpuestas (Inicio y Game Over) */
+        .overlay {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            top: 0; left: 0;
+            background-color: rgba(0, 0, 0, 0.7);
+            color: white;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            z-index: 10;
+        }
+        .overlay h2 { font-size: 40px; margin: 0; }
+        .overlay p { font-size: 24px; color: white; }
+        .overlay button {
+            font-size: 20px;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-top: 20px;
+            background-color: #4CAF50;
+            color: white;
+        }
+        /* Ocultar la pantalla de Game Over por defecto */
+        #gameOverScreen { display: none; }
+    </style>
+</head>
+<body>
+
+    <h1>Ciclo Urbano PRO 🏃‍♂️♻️</h1>
+    <div id="ui">Puntuación: <span id="score">0</span></div>
+    
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="360" height="640"></canvas>
+        
+        <div id="startScreen" class="overlay">
+            <h2>¡Bienvenido!</h2>
+            <p>Recoge reciclables y esquiva a los enemigos.</p>
+            <button id="startButton">Empezar a Jugar</button>
+        </div>
+
+        <div id="gameOverScreen" class="overlay">
+            <h2>JUEGO TERMINADO</h2>
+            <p>Puntuación Final: <span id="finalScore">0</span></p>
+            <button onclick="location.reload()">Jugar de Nuevo</button>
+        </div>
+    </div>
+    
+    <p>Usa las <strong>flechas (←) y (→)</strong> para moverte.</p>
+
+    <audio id="backgroundMusic" loop>
+        <source src="https://www.chosic.com/wp-content/uploads/2021/05/The-Road-Ahead-chosic.com_.mp3" type="audio/mpeg">
+        Tu navegador no soporta el elemento de audio.
+    </audio>
+
+<script>
+    // --- CONFIGURACIÓN Y ELEMENTOS DEL DOM ---
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreElement = document.getElementById('score');
+    const startScreen = document.getElementById('startScreen');
+    const gameOverScreen = document.getElementById('gameOverScreen');
+    const finalScoreElement = document.getElementById('finalScore');
+    const startButton = document.getElementById('startButton');
+    const backgroundMusic = document.getElementById('backgroundMusic');
+
+    // --- ESTADO DEL JUEGO ---
+    let score = 0;
+    let gameOver = false;
+    let gameFrame = 0;
+    let gameSpeed = 4;
+    let animationId; // Para poder detener el bucle del juego
+
+    // --- JUGADOR ---
+    const player = { emoji: '🏃‍♂️', width: 50, height: 50, lane: 1, x: canvas.width / 2, y: canvas.height - 80, size: 50 };
+
+    // --- OBJETOS Y ENEMIGOS ---
+    const items = [];
+    const floatingScores = []; // Para los puntos que flotan
+    const itemTypes = {
+        can:      { emoji: '🥫', points: 15, size: 40, isEnemy: false },
+        bottle:   { emoji: '🍾', points: 10, size: 40, isEnemy: false },
+        box:      { emoji: '📦', points: 8,  size: 45, isEnemy: false },
+        metal:    { emoji: '🔩', points: 20, size: 35, isEnemy: false },
+        trash:    { emoji: '🗑️', points: -5, size: 40, isEnemy: false }, // Menos penalización
+        // --- ENEMIGOS ---
+        car:      { emoji: '🚗', points: 0, size: 55, isEnemy: true },
+        rat:      { emoji: '🐀', points: 0, size: 30, isEnemy: true },
+        lightning:{ emoji: '⚡', points: 0, size: 40, isEnemy: true }
+    };
+
+    const lanes = [canvas.width * 0.25, canvas.width * 0.50, canvas.width * 0.75];
+
+    // --- PAISAJE ---
+    let roadLines = [];
+    let bushes = [];
+    function initScenery() {
+        for(let i = 0; i < 10; i++){
+            roadLines.push({ y: i * 80, x: canvas.width / 2 });
+            // Genera arbustos en los lados
+            bushes.push({ y: Math.random() * canvas.height, x: Math.random() * 50 + 10, size: Math.random() * 10 + 25 });
+            bushes.push({ y: Math.random() * canvas.height, x: canvas.width - (Math.random() * 50 + 10), size: Math.random() * 10 + 25 });
+        }
+    }
+    initScenery();
+
+    // --- CONTROLES Y EVENTOS ---
+    startButton.addEventListener('click', () => {
+        startScreen.style.display = 'none';
+        backgroundMusic.play().catch(e => console.log("La reproducción automática fue bloqueada."));
+        animate();
+    });
+
+    window.addEventListener('keydown', (e) => {
+        if (gameOver) return;
+        if (e.key === 'ArrowLeft' && player.lane > 0) player.lane--;
+        if (e.key === 'ArrowRight' && player.lane < 2) player.lane++;
+    });
+
+    // --- FUNCIONES DE DIBUJO ---
+    function drawScenery() {
+        // Césped
+        ctx.fillStyle = '#228B22';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        // Carretera
+        ctx.fillStyle = '#6b6b6b';
+        ctx.fillRect(60, 0, canvas.width - 120, canvas.height);
+        // Líneas de la carretera
+        ctx.fillStyle = '#FFD700';
+        roadLines.forEach(line => {
+            line.y += gameSpeed;
+            if (line.y > canvas.height) line.y = -40;
+            ctx.fillRect(line.x - 5, line.y, 10, 40);
+        });
+        // Arbustos
+        bushes.forEach(bush => {
+            bush.y += gameSpeed;
+            if(bush.y > canvas.height + bush.size) bush.y = -bush.size;
+            ctx.font = `${bush.size}px Arial`;
+            ctx.textAlign = 'center';
+            ctx.fillText('🌳', bush.x, bush.y);
+        });
+    }
+
+    function drawPlayer() {
+        ctx.font = `${player.size}px Arial`;
+        ctx.textAlign = 'center';
+        ctx.fillText(player.emoji, player.x, player.y + player.height);
+    }
+    
+    function drawItems() {
+        items.forEach(item => {
+            const type = itemTypes[item.type];
+            ctx.font = `${type.size}px Arial`;
+            ctx.textAlign = 'center';
+            ctx.fillText(type.emoji, item.x, item.y);
+        });
+    }
+
+    function drawFloatingScores() {
+        for(let i = floatingScores.length - 1; i >= 0; i--){
+            const fs = floatingScores[i];
+            ctx.font = `20px Arial`;
+            ctx.fillStyle = fs.color;
+            ctx.globalAlpha = fs.lifespan / 60; // Desvanecer
+            ctx.fillText(fs.text, fs.x, fs.y);
+            fs.y -= 1;
+            fs.lifespan--;
+            if(fs.lifespan <= 0) floatingScores.splice(i, 1);
+        }
+        ctx.globalAlpha = 1.0; // Restaurar alpha
+    }
+
+    // --- LÓGICA DEL JUEGO ---
+    function handleItems() {
+        // Generar nuevos objetos
+        if (gameFrame % 50 === 0) {
+            const randomLane = Math.floor(Math.random() * 3);
+            const itemKeys = Object.keys(itemTypes);
+            const randomType = itemKeys[Math.floor(Math.random() * itemKeys.length)];
+            items.push({ x: lanes[randomLane], y: -40, type: randomType });
+        }
+        // Mover y comprobar colisiones
+        for (let i = items.length - 1; i >= 0; i--) {
+            const item = items[i];
+            const type = itemTypes[item.type];
+            item.y += gameSpeed;
+
+            if (item.y > canvas.height + type.size) {
+                items.splice(i, 1);
+                continue;
+            }
+
+            const playerRect = { x: player.x - player.width / 2, y: player.y, width: player.width, height: player.height };
+            const itemRect = { x: item.x - type.size / 2, y: item.y - type.size, width: type.size, height: type.size };
+
+            if (playerRect.x < itemRect.x + itemRect.width &&
+                playerRect.x + playerRect.width > itemRect.x &&
+                playerRect.y < itemRect.y + itemRect.height &&
+                playerRect.y + playerRect.height > itemRect.y)
+            {
+                if (type.isEnemy) {
+                    gameOver = true;
+                } else {
+                    score += type.points;
+                    scoreElement.textContent = score;
+                    floatingScores.push({ text: `+${type.points}`, x: item.x, y: item.y, lifespan: 60, color: 'white'});
+                    if (Math.floor(score / 100) > Math.floor((score - type.points) / 100)) gameSpeed += 0.5;
+                }
+                items.splice(i, 1);
+            }
+        }
+    }
+
+    function updatePlayerPosition() {
+        const targetX = lanes[player.lane];
+        player.x += (targetX - player.x) * 0.2;
+    }
+    
+    function showGameOver() {
+        finalScoreElement.textContent = score;
+        gameOverScreen.style.display = 'flex';
+        backgroundMusic.pause();
+        cancelAnimationFrame(animationId);
+    }
+    
+    // --- BUCLE PRINCIPAL DEL JUEGO ---
+    function animate() {
+        if (gameOver) {
+            showGameOver();
+            return;
+        }
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        drawScenery();
+        updatePlayerPosition();
+        drawPlayer();
+        handleItems();
+        drawItems();
+        drawFloatingScores();
+
+        gameFrame++;
+        animationId = requestAnimationFrame(animate);
+    }
+
+    // El juego no empieza hasta que se presiona el botón de inicio.
+    // Solo dibujamos el estado inicial una vez.
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawScenery();
+    drawPlayer();
+
+</script>
+</body>
+</html>
